@@ -11,8 +11,9 @@ First match wins:
 2. `.agent-team/config.toml` in the current directory or any parent.
 3. Built-in defaults; the workspace is the current directory.
 
-The workspace (the agents' working directory) is the directory that holds `.agent-team/`, unless
-`team.workspace` says otherwise. `.agent-team/` may be a symlink: relative paths in the config
+The workspace (the agents' working directory) is the directory that holds `.agent-team/` — or the
+current directory when the config comes from `$AGENT_TEAM_CONFIG` — unless `team.workspace` says
+otherwise. `.agent-team/` may be a symlink: relative paths in the config
 use `{config_dir}`, the real path of the directory the config file is in.
 
 ## Example

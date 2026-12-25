@@ -154,11 +154,15 @@ def load_config(start: Path | None = None) -> Config:
             data = tomllib.loads(path.read_text(encoding="utf-8"))
         except (OSError, tomllib.TOMLDecodeError) as exc:
             raise TeamError(f"cannot read {path}: {exc}") from exc
-        # The workspace is where .agent-team/ sits (not resolved: it may be a symlink farm).
+        # The workspace is where .agent-team/ sits (not resolved: it may be a symlink farm);
+        # a config named by $AGENT_TEAM_CONFIG defaults to the current directory instead.
+        found_by_walk = path.parent.name == ".agent-team" and not os.environ.get(
+            "AGENT_TEAM_CONFIG"
+        )
         cfg = Config(
             config_path=str(path),
             config_dir=str(path.parent.resolve()),
-            workspace=str(path.parent.parent.absolute()),
+            workspace=str(path.parent.parent.absolute() if found_by_walk else start),
         )
 
     team = data.get("team", {})
@@ -580,6 +584,9 @@ def _watch(cfg: Config, args: argparse.Namespace) -> int:
         if args.no_notify
         else (lambda e: notify(args.herdr, cfg.language, e)),
     )
+    # Say which config and prefix were used: running from the wrong directory picks the
+    # default prefix and silently sees no team.
+    payload["watched"] = {"prefix": cfg.prefix, "config": cfg.config_path or "(built-in defaults)"}
     print(json.dumps(payload, ensure_ascii=False))
     return code
 

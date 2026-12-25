@@ -44,7 +44,9 @@ dispatcher (this session, its own tab)
 
 - `<SD>` below is this skill's directory: `${CLAUDE_SKILL_DIR}`.
 - Every helper call is `uv run <SD>/scripts/team.py <command>`
-  ([`references/commands.md`](references/commands.md)).
+  ([`references/commands.md`](references/commands.md)). Run it from the workspace (or a directory
+  below it): it finds `.agent-team/config.toml` by walking up from the current directory, and the
+  ticket prefix the watcher looks for comes from there. Its output names the config it used.
 - Project setup (`.agent-team/config.toml`): [`references/config.md`](references/config.md).
 - Ask the user with `AskUserQuestion` in Claude Code, or in plain text in other agents.
 

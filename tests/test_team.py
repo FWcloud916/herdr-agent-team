@@ -57,10 +57,10 @@ def test_config_found_in_a_parent_directory(tmp_path: Path) -> None:
 def test_env_config_wins(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     _project(tmp_path, '[team]\nprefix = "rm"\n')
     other = tmp_path / "other.toml"
-    other.write_text('[team]\nprefix = "gh"\nworkspace = "/w"\n', encoding="utf-8")
+    other.write_text('[team]\nprefix = "gh"\n', encoding="utf-8")
     monkeypatch.setenv("AGENT_TEAM_CONFIG", str(other))
     cfg = team.load_config(tmp_path / "ws")
-    assert (cfg.prefix, cfg.workspace) == ("gh", "/w")
+    assert (cfg.prefix, cfg.workspace) == ("gh", str(tmp_path / "ws"))
 
 
 def test_report_dir_inside_workspace_warns(tmp_path: Path) -> None:

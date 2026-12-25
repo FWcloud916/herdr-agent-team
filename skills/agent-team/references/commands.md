@@ -96,6 +96,8 @@ herdr agent prompt <key>-review "<team.py prompt <review template> …>"
   (`herdr agent read <name> --source visible`) before you send anything else.
 - A slash command sent with `herdr agent prompt` counts as typed input, so it also runs skills
   that set `disable-model-invocation: true` (tested with herdr 0.9.5).
+- A workspace Claude Code has not seen before shows a "Trust this folder?" prompt on start, and the
+  agent is `blocked`. Only the user answers it. Use a workspace the user already trusts.
 
 ## Track
 
@@ -118,6 +120,8 @@ first of these:
 | `no_agents` | nothing to watch | no |
 | `timeout` | 8 h passed (`--max-hours`) | no |
 
+- The JSON also has `"watched": {"prefix", "config"}`. `no_agents` together with the wrong prefix
+  or `(built-in defaults)` means the watcher ran outside the workspace: `cd` there and start it again.
 - With no agent working, there is no summary.
 - Each watcher keeps its last state (herdr workspace + role + tab) in
   `~/.local/state/herdr-agent-team/`, so a restart neither repeats nor misses a change.

@@ -12,3 +12,5 @@
 - Project config `.agent-team/config.toml`: ticket prefix, language, tab label, report directory,
   ticket info command, deploy command, prompt directory, extra settings, template values, jobs.
 - Built-in jobs `develop` and `review`, with generic English prompts.
+- `watch` output names the prefix and config it used (`watched`), so a watcher started outside
+  the workspace is easy to spot.

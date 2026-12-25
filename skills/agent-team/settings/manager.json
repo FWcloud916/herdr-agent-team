@@ -1,0 +1,50 @@
+{
+  "permissions": {
+    "ask": [
+      "Bash(herdr tab close *)",
+      "Bash(herdr pane close *)"
+    ],
+    "deny": [
+      "Bash(git push *)",
+      "Bash(git -C * push *)",
+      "Bash(git commit *)",
+      "Bash(git checkout *)",
+      "Bash(git switch *)",
+      "Bash(git reset *)",
+      "Bash(git merge *)",
+      "Bash(git rebase *)",
+      "Bash(gh pr create *)",
+      "Bash(gh pr merge *)",
+      "Bash(gh pr comment *)",
+      "Bash(gh pr review *)",
+      "Bash(gh pr edit *)",
+      "Bash(gh pr close *)",
+      "Bash(gh issue create *)",
+      "Bash(gh issue comment *)",
+      "Bash(gh issue edit *)",
+      "Bash(gh issue close *)",
+      "Bash(gh release create *)",
+      "Bash(gh api *)",
+      "Bash(glab mr create *)",
+      "Bash(glab mr merge *)",
+      "Bash(glab mr note *)",
+      "Bash(glab mr update *)",
+      "Bash(glab mr close *)",
+      "Bash(glab issue create *)",
+      "Bash(glab issue note *)",
+      "Bash(glab issue update *)",
+      "Bash(glab api *)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(git -C * push --force *)",
+      "Bash(git -C * push -f *)",
+      "Bash(git reset --hard *)",
+      "Bash(git branch -D *)",
+      "Bash(herdr server stop*)",
+      "Bash(herdr workspace close *)",
+      "Bash(herdr agent send-keys *)",
+      "Bash(herdr pane send-keys *)",
+      "Bash(herdr pane send-text *)"
+    ]
+  }
+}

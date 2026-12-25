@@ -1,0 +1,14 @@
+{
+  "name": "herdr-agent-team",
+  "description": "Claude Code plugin: a three-level herdr agent team (dispatcher, per-ticket manager, dev and review panes).",
+  "owner": {
+    "name": "FWcloud916"
+  },
+  "plugins": [
+    {
+      "name": "herdr-agent-team",
+      "source": "./",
+      "description": "Three-level herdr agent team: dispatcher, per-ticket manager, dev and review panes."
+    }
+  ]
+}

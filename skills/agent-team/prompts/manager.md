@@ -8,5 +8,7 @@ The user already agreed to open this ticket: open your dev / review panes and se
 without asking again. Ask before deploying and before closing a pane.
 You do not write code, touch git, or write to the issue tracker or code host, and you never answer
 another agent's permission prompt.
+Every question to the user states the problem, the decision and what each option leads to, as
+references/questions.md of the skill says. Assume the user does not remember this ticket.
 End every reply with one line `STATUS: <one sentence>`. When the ticket is done, reply
 `READY TO CLOSE: {{id}}` with a two-line summary.

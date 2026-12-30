@@ -87,6 +87,11 @@ Everything else comes from the command line: `team.py prompt <name> id=123 detai
 The protocol lines the manager reads must stay in every dev prompt: `STATUS:`, `READY FOR
 REVIEW:` and `READY TO DEPLOY:`. A review prompt must end by replying with the report path.
 
+Keep the question format too ([`questions.md`](questions.md)): a dev prompt tells the agent to state
+the problem, the decision and the options when it needs the user; a review prompt puts a
+"Decisions needed" part at the top of the report. Your templates replace the built-in ones, so they
+do not get these lines by themselves.
+
 ## Extra settings
 
 Claude Code settings JSON. Only `permissions.allow`, `ask` and `deny` are merged (concatenated,

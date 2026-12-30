@@ -70,6 +70,9 @@ dispatcher (this session, its own tab)
    own tabs, never run `herdr server stop`. Always pass `--no-focus`.
 7. **One branch per ticket**; no `herdr worktree`. The review agent reads that branch without
    checking it out.
+8. **State the problem before you ask.** Every question to the user gives the problem, the
+   decision and what each option leads to, one question per ticket, so it can be answered without
+   the earlier conversation. Format: [`references/questions.md`](references/questions.md).
 
 ---
 
@@ -86,7 +89,8 @@ dispatcher (this session, its own tab)
 
 Per ticket: the job (`develop`, `review` or a job from the config), the tab label
 (`team.py names <id> --slug <slug>`), and the agent kind (Claude unless the user names another
-`herdr agent` kind). Ask the user to approve or change the list.
+`herdr agent` kind). Say in one sentence what each ticket is about, then ask the user to approve or
+change the list (Rule 8).
 
 ## Step 2 — Open the ticket tabs
 
@@ -107,13 +111,13 @@ the managers; each manager watches its own dev and review agents:
 uv run <SD>/scripts/team.py watch --role manager
 ```
 
-It exits when there is something to report, and Claude Code wakes you. Report in one or two
-sentences, then start it again (one watcher at a time):
+It exits when there is something to report, and Claude Code wakes you. Report progress in one or two
+sentences; a question takes as much as Rule 8 needs. Then start it again (one watcher at a time):
 
 | `event` | Do |
 |---|---|
-| `blocked` | `herdr agent read <key>-mgr --source visible` → pass the question to the user; they answer in that tab |
-| `finished` | read the manager's last reply (`herdr agent read <key>-mgr --source recent-unwrapped --lines 60`); pass on what needs the user (a decision, a deploy question, `READY TO CLOSE`); otherwise its `STATUS:` line |
+| `blocked` | `herdr agent read <key>-mgr --source visible` → pass the question to the user in the Rule 8 format, filling in what is missing; they answer in that tab |
+| `finished` | read the manager's last reply (`herdr agent read <key>-mgr --source recent-unwrapped --lines 60`); pass on what needs the user (a decision, a deploy question, `READY TO CLOSE`) in the Rule 8 format; otherwise its `STATUS:` line |
 | `gone` | say which manager ended; ask whether to reopen it if the ticket is not done |
 | `summary` | one line per working manager: its last `STATUS:` line |
 | `no_agents` | no ticket is open — say so and stop watching |
@@ -124,14 +128,15 @@ Each watcher sends desktop notifications for its own agents, so the user hears a
 
 ## Step 4 — Close a ticket
 
-When a manager replies `READY TO CLOSE: <id>`, ask the user, then run `herdr tab close <tab_id>`.
-This ends every agent in the tab.
+When a manager replies `READY TO CLOSE: <id>`, say what was finished and that closing
+ends every agent in the tab, ask the user, then run `herdr tab close <tab_id>`.
 
 ---
 
 ## See also
 
 - [`references/manager.md`](references/manager.md) — the ticket manager's steps
+- [`references/questions.md`](references/questions.md) — how to ask the user for a decision
 - [`references/commands.md`](references/commands.md) — names, layout, permissions, herdr commands, watcher
 - [`references/config.md`](references/config.md) — `.agent-team/config.toml` and prompt templates
 - herdr's own skill (`herdr`) — the general herdr CLI

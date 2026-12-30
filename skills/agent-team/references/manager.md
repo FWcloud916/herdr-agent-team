@@ -8,6 +8,8 @@ dev and review agents as panes next to you, follow them, and bring decisions to 
   panes. They ask before you close a tab or a pane.
 - `<SD>` is the skill directory (the one that holds `SKILL.md`). Helper:
   `uv run <SD>/scripts/team.py`. Commands: [`commands.md`](commands.md).
+- Ask the user as [`questions.md`](questions.md) says: problem, decision, options. You bring most of
+  the ticket's decisions to the user, so read it before your first question.
 - Reply in the configured `language`. End every reply with `STATUS: <one sentence>`.
 
 ---
@@ -38,11 +40,12 @@ uv run <SD>/scripts/team.py watch --role worker --tab "$HERDR_TAB_ID"
 ```
 
 When it exits, handle the event and tell the user in one or two sentences: who, how far, what
-they wait for. End with `STATUS: …` and start the watcher again.
+they wait for. A question for the user follows [`questions.md`](questions.md) and may be longer.
+End with `STATUS: …` and start the watcher again.
 
 | `event` | Do |
 |---|---|
-| `blocked` | `herdr agent read <name> --source visible` → say which agent asks what; the user answers in that pane |
+| `blocked` | `herdr agent read <name> --source visible` → say which agent asks, what the problem is and what a yes does; the user answers in that pane |
 | `finished` | read its last reply (`herdr agent read <name> --source recent-unwrapped --lines 80`) and any report it names, then act on its marker line (below) |
 | `gone` | say which agent ended; ask whether to start it again if its work is not finished |
 | `summary` | one line per working agent: its last `STATUS:` line |
@@ -64,21 +67,32 @@ one review agent per change (`<key>-review-<n>`), stacked downward.
 
 ## Step 5 — Hand the review back
 
-Give the user the findings from the report, ranked by risk, and ask which to fix.
+Read the whole report, then ask the user which findings to fix
+([questions §Review findings](questions.md#review-findings)):
+
+- High risk: one question per finding — the problem, who it affects, `path:line`, your
+  recommendation and the reason.
+- Low risk: one question, "Leave these for now?", with every title listed. Explain them one by one
+  when the user asks.
+- Found outside the ticket: say whether it is related, and recommend fixing it here, opening
+  another ticket or leaving it.
+
+Then pass the decision on:
 
 - Job with a `fix` template: send only the findings the user picked to `<key>-dev`.
 - Job with a `decision` template (the user decides what happens to the change): send the user's
   decision to `<key>-dev`. If no dev pane exists yet, open it first.
 
-When the report is handed over, ask the user, then close the review pane
+When the report is handed over, say where it is saved, ask the user, then close the review pane
 (`herdr pane close <pane_id>`).
 
 ## Step 6 — Deploy
 
-Only when the config has `deploy_command`. Ask the user: deploy now, or later. If the user says
-yes, send `deploy_command` (with `{args}` replaced by the dev agent's arguments) to `<key>-dev`
-with `herdr agent prompt`. Its pushes still stop at the dev agent's ask rules. Never send it
-without the user's yes.
+Only when the config has `deploy_command`. Say what the change fixes and what would be
+deployed where, then ask: deploy now, or later, with what each choice means. If the user says yes,
+send `deploy_command` (with `{args}` replaced by the dev agent's arguments) to `<key>-dev` with
+`herdr agent prompt`. Its pushes still stop at the dev agent's ask rules. Never send it without the
+user's yes.
 
 ## Step 7 — Done
 

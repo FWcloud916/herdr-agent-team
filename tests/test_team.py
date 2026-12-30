@@ -7,6 +7,7 @@ and point XDG_STATE_HOME at a temporary directory too.
 
 import importlib.util
 import json
+import re
 import sys
 from pathlib import Path
 
@@ -141,6 +142,39 @@ def test_every_builtin_job_points_to_existing_prompts(tmp_path: Path) -> None:
         for key in ("dev", "review", "fix", "decision"):
             if job.get(key):
                 team.find_prompt(cfg, job[key])
+
+
+def test_builtin_prompts_ask_with_the_problem_first() -> None:
+    for path in sorted(team.BUILTIN_PROMPTS.glob("*.md")):
+        text = " ".join(path.read_text(encoding="utf-8").split())
+        order = [text.find(word) for word in ("the problem", "the decision", "option")]
+        assert -1 not in order and order == sorted(order), path.name
+    assert "Decisions needed" in (team.BUILTIN_PROMPTS / "review-change.md").read_text()
+
+
+def _anchors(path: Path) -> set[str]:
+    heads = re.findall(r"^#+ (.+)$", path.read_text(encoding="utf-8"), re.M)
+    return {re.sub(r"[^\w\- ]", "", h.lower()).replace(" ", "-") for h in heads}
+
+
+def test_links_in_the_docs_resolve() -> None:
+    root = SCRIPT.parents[3]
+    docs = [root / "README.md", *(root / "skills").rglob("*.md")]
+    for doc in docs:
+        for target in re.findall(r"\]\(([^)\s]+)\)", doc.read_text(encoding="utf-8")):
+            if "://" in target:
+                continue
+            name, _, anchor = target.partition("#")
+            file = doc.parent / name if name else doc
+            assert file.exists(), f"{doc.name}: {target}"
+            assert not anchor or anchor in _anchors(file), f"{doc.name}: {target}"
+
+
+def test_versions_match() -> None:
+    root = SCRIPT.parents[3]
+    plugin = json.loads((root / ".claude-plugin" / "plugin.json").read_text())["version"]
+    assert f'version = "{plugin}"' in (root / "pyproject.toml").read_text()
+    assert f"## [{plugin}]" in (root / "CHANGELOG.md").read_text()
 
 
 def test_settings_files_are_valid_json() -> None:

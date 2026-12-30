@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.2.0] - 2026-12-30
+
+### Changed
+
+- Every question to the user states the problem, the decision and what each option leads to, one
+  question per ticket (`references/questions.md`, Rule 8). Relayed questions are completed first.
+- Review findings: one question per high-risk finding; low-risk findings are listed together in one
+  question and explained when the user asks. The built-in review report starts with
+  "Decisions needed".
+- Project prompt templates replace the built-in ones: add the format to them (`references/config.md`).
+
 ## [0.1.0] - 2026-12-25
 
 ### Added

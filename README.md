@@ -18,6 +18,8 @@ dispatcher (your session, its own tab)
   hard resets. Managers and reviewers cannot write files in the workspace.
 - **Nobody answers for you.** A blocked agent is reported to you; no agent answers another
   agent's permission prompt.
+- **Questions you can answer cold.** Every request for a decision states the problem, the decision and
+  what each option leads to, so you do not have to look up which ticket it was.
 - **Proactive progress.** Background watchers wake the dispatcher (for managers) and each manager
   (for its dev and review agents) when an agent blocks, finishes a turn or ends, with a herdr
   desktop notification. While work runs, you get a summary every 30 minutes.
@@ -75,6 +77,7 @@ Full reference: [`skills/agent-team/references/config.md`](skills/agent-team/ref
 |---|---|
 | `skills/agent-team/SKILL.md` | dispatcher steps and the rules for every level |
 | `skills/agent-team/references/manager.md` | ticket manager steps |
+| `skills/agent-team/references/questions.md` | how every level asks the user for a decision |
 | `skills/agent-team/references/commands.md` | names, layout, permissions, herdr commands, watcher |
 | `skills/agent-team/references/config.md` | project config and prompt templates |
 | `skills/agent-team/prompts/` | built-in prompt templates |

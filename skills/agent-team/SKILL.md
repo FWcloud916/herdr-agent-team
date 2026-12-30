@@ -13,9 +13,10 @@ description: >-
 when_to_use: >-
   When the user asks for an agent team in herdr: "agent team", "dispatch
   agents", "work on these tickets in parallel", "open a manager for ticket X",
-  "how are the agents doing". Also `manage <id> <job>`, which the dispatcher
+  "how are the agents doing", "close the team for today", "reopen ticket X",
+  "bring back the agents". Also `manage <id> <job>`, which the dispatcher
   sends to a ticket manager. Not for doing one ticket in this session.
-argument-hint: "[<ticket-id> … | status | manage <id> <job>]"
+argument-hint: "[<ticket-id> … | status | pause | reopen [<id> …] | manage <id> <job>]"
 allowed-tools:
   - Bash(herdr workspace list *)
   - Bash(herdr tab list *)
@@ -83,7 +84,9 @@ dispatcher (this session, its own tab)
    in the configured `language`. Show any `WARN:` line to the user.
 3. Current team: `herdr tab list --workspace "$HERDR_WORKSPACE_ID"` and `herdr agent list`.
    Agents named `<prefix><id>-mgr|dev|review` belong to the team.
-4. Work available: what the user named. If `ticket_info` is set, use it to read each ticket.
+4. Closed earlier: `uv run <SD>/scripts/team.py roster`. Tell the user which tickets have
+   `reopenable` agents; when they want one back, use [Reopen](#reopen-tickets), not Step 2.
+5. Work available: what the user named. If `ticket_info` is set, use it to read each ticket.
 
 ## Step 1 — Propose
 
@@ -99,6 +102,7 @@ For each approved ticket ([commands §Open a ticket tab](references/commands.md#
 1. Find or create the tab.
 2. Start `<key>-mgr` in the tab's root pane with `team.py launch-args manager <id>`.
 3. Send `team.py prompt manager id=<id> slug=<slug> job=<job> details="<what the user asked>"`.
+4. `team.py record <id> --job <job>`: saves the agent's session id, so it can be reopened later.
 
 Report the tabs. Then start the watcher (Step 3).
 
@@ -129,7 +133,35 @@ Each watcher sends desktop notifications for its own agents, so the user hears a
 ## Step 4 — Close a ticket
 
 When a manager replies `READY TO CLOSE: <id>`, say what was finished and that closing
-ends every agent in the tab, ask the user, then run `herdr tab close <tab_id>`.
+ends every agent in the tab, ask the user, then:
+
+1. `team.py record <id>` (the last session ids)
+2. `herdr tab close <tab_id>`
+3. `team.py record <id> --finished`: the ticket is no longer offered for reopening. Its
+   conversations stay recorded.
+
+## Pause the team
+
+The user wants to close the agents and continue later ("close the team for today"):
+
+1. `team.py record <id>` for every open ticket. If it lists `no_session` agents, say that these
+   cannot be reopened with their conversation.
+2. Show the tickets and name every agent that is `working` or `blocked`: closing interrupts its
+   turn. Ask once which tickets to close (Rule 8).
+3. Stop your watcher, then `herdr tab close <tab_id>` for each agreed ticket. Do **not** use
+   `--finished`.
+4. Say which tickets can be reopened.
+
+## Reopen tickets
+
+1. `team.py roster` (or `roster <id>`). List the tickets with `reopenable` agents, and for `lost`
+   agents the `reason`. Ask which to reopen. A `finished` ticket is reopened only when the user
+   names it: `launch-args --resume` works for it too.
+2. For each, follow [commands §Reopen a ticket](references/commands.md#reopen-a-ticket): new tab,
+   manager with its old conversation, `manager-resume` prompt. The manager reopens its own panes.
+3. Never start a new agent in place of a `lost` one without asking: say why the conversation cannot
+   be reopened, and that a new agent starts without what the old one knew.
+4. Start the watcher (Step 3).
 
 ---
 

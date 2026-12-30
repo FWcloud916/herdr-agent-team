@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.3.0] - 2026-12-30
+
+### Added
+
+- Roster: `watch` and the new `team.py record <id>` save each agent's session id, directory, tab
+  label and job, so a closed agent can be found again. `team.py roster [id]` lists them as `open`,
+  `reopenable`, `lost` (with the reason) or `finished`.
+- `team.py launch-args <role> <id> --resume <agent>` continues a recorded conversation with the
+  role's current permission settings.
+- Dispatcher steps to pause the team and to reopen tickets; "Reopened" steps for the manager and the
+  `manager-resume` prompt. Reopened dev / review agents wait for the user's go-ahead.
+
 ## [0.2.0] - 2026-12-30
 
 ### Changed

@@ -99,6 +99,52 @@ herdr agent prompt <key>-review "<team.py prompt <review template> …>"
 - A workspace Claude Code has not seen before shows a "Trust this folder?" prompt on start, and the
   agent is `blocked`. Only the user answers it. Use a workspace the user already trusts.
 
+## Roster
+
+`team.py` keeps one JSON file per agent in `~/.local/state/herdr-agent-team/roster/<workspace>/`:
+name, ticket key, role, kind, session id (and earlier ones, for example from before a `/clear`), the
+directory the session started in, tab label, job, last seen.
+
+| Command | Does |
+|---|---|
+| `team.py watch …` | updates the entries of all running team agents on every poll |
+| `team.py record <id> [--job <job>]` | saves the ticket's running agents now, with tab label and job |
+| `team.py record <id> --finished` | marks a ticket as done, after its tab is closed |
+| `team.py roster [<id>]` | lists recorded agents by ticket, newest first |
+| `team.py launch-args <role> <id> --resume <agent>` | the usual arguments plus `--resume <session id>` |
+
+| `state` | Meaning |
+|---|---|
+| `open` | running now |
+| `reopenable` | closed; its conversation can be continued |
+| `lost` | closed and cannot be continued; `reason` says why |
+| `finished` | the ticket was closed as done |
+
+- Only Claude agents can be reopened.
+- Claude Code deletes old conversations (`cleanupPeriodDays` in its settings); after that an agent
+  is `lost`.
+- An agent seen running again is no longer `finished`.
+
+## Reopen a ticket
+
+The dispatcher, after the user agrees. `cwd`, `tab` and `job` come from `team.py roster <id>`; start
+each agent in its own recorded `cwd`, because Claude Code looks the conversation up by directory.
+If `job` is empty, ask the user. `<slug>` is the tab label without the key.
+
+```bash
+herdr tab create --workspace "$HERDR_WORKSPACE_ID" --cwd <manager cwd> --label "<tab>" --no-focus
+herdr agent start <key>-mgr --kind claude --pane <root_pane_id> --timeout 60000 -- <team.py launch-args manager <id> --resume <key>-mgr>
+herdr agent prompt <key>-mgr "<team.py prompt manager-resume id=<id> slug=<slug> job=<job>>"
+team.py record <id> --job <job>
+```
+
+The manager, for its dev and review agents: split the panes as in
+[Open dev and review panes](#open-dev-and-review-panes) with `--cwd <agent cwd>`, start each with
+`team.py launch-args <role> <id> --resume <agent name>`, and send no prompt.
+
+If the manager is `lost` but dev is `reopenable`: after the user agrees, start a new manager as for a
+new ticket, and say in `details` that it must follow "Reopened" for the other agents.
+
 ## Track
 
 | Who | Command | Watches |
@@ -142,8 +188,9 @@ and reply with the path.
 ## Close
 
 ```bash
+team.py record <id>          # first: the last session ids
 herdr pane close <pane_id>   # manager: a finished review pane, after the user agrees
 herdr tab close <tab_id>     # dispatcher: a finished ticket tab, after the user agrees
 ```
 
-Closing ends the agents in it. Never close the dispatcher's tab or the user's own tabs.
+Closing ends the agents in it; [reopen](#reopen-a-ticket) them from the roster. Never close the dispatcher's tab or the user's own tabs.

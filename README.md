@@ -23,6 +23,9 @@ dispatcher (your session, its own tab)
 - **Proactive progress.** Background watchers wake the dispatcher (for managers) and each manager
   (for its dev and review agents) when an agent blocks, finishes a turn or ends, with a herdr
   desktop notification. While work runs, you get a summary every 30 minutes.
+- **Close and come back.** The session id of every agent is recorded. Say "close the team for
+  today" and later "reopen ticket 123": the manager, dev and review agents return with their
+  conversations.
 - **Your workflow.** A project config sets the ticket prefix, the reply language, prompt
   templates, extra permission rules and a deploy command.
 
@@ -82,12 +85,12 @@ Full reference: [`skills/agent-team/references/config.md`](skills/agent-team/ref
 | `skills/agent-team/references/config.md` | project config and prompt templates |
 | `skills/agent-team/prompts/` | built-in prompt templates |
 | `skills/agent-team/settings/` | built-in permission rules per role |
-| `skills/agent-team/scripts/team.py` | helper: `config`, `names`, `launch-args`, `prompt`, `watch` |
+| `skills/agent-team/scripts/team.py` | helper: `config`, `names`, `launch-args`, `prompt`, `watch`, `record`, `roster` |
 
 ## Develop
 
 ```bash
-uv run --group dev pytest -q
+uv run --group dev python -m pytest -q
 uv run --group dev ruff check . && uv run --group dev ruff format --check .
 ```
 

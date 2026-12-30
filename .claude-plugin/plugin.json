@@ -1,7 +1,7 @@
 {
   "name": "herdr-agent-team",
   "description": "Run a three-level team of coding agents in herdr: a dispatcher, one tab and manager per ticket, dev and review agents as panes. Auto mode with ask / deny checkpoints, background watchers and desktop notifications.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "author": { "name": "FWcloud916" },
   "repository": "https://github.com/FWcloud916/herdr-agent-team",
   "license": "MIT",

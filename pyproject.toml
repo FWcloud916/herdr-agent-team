@@ -1,6 +1,6 @@
 [project]
 name = "herdr-agent-team"
-version = "0.2.0"
+version = "0.3.0"
 description = "Helper script and tests for the herdr-agent-team Claude Code plugin"
 requires-python = ">=3.11"
 license = "MIT"

@@ -14,6 +14,21 @@ dev and review agents as panes next to you, follow them, and bring decisions to 
 
 ---
 
+## Reopened
+
+Your arguments end with `reopened`: the team was closed and you are back with your old conversation.
+Do this instead of Steps 1 and 2:
+
+1. `uv run <SD>/scripts/team.py roster <id>` lists your ticket's agents. `<SD>` is the directory of
+   the skill as loaded now, not a path from your old conversation.
+2. For each `reopenable` dev / review agent whose work is not finished, open a pane and start it
+   with its conversation ([commands §Reopen a ticket](commands.md#reopen-a-ticket)). Leave out
+   review agents whose report was already handed over. Send them **no** prompt: they wait.
+3. `lost` agent: tell the user the `reason` and ask whether to start a new one (Step 2 or 4).
+4. `team.py record <id> --job <job>`, then start your watcher (Step 3).
+5. Report where the ticket stands, what was interrupted and what you suggest next, and wait for the
+   user's go-ahead before you prompt an agent.
+
 ## Step 1 — Read the job
 
 1. Run `uv run <SD>/scripts/team.py config` and find your job under `jobs.<job>`. It names the
@@ -30,7 +45,8 @@ The user already agreed to this ticket (Rule 4), so do not ask again.
 
 Commands: [commands §Open dev and review panes](commands.md#open-dev-and-review-panes). Render
 every prompt with `team.py prompt <template> id=<id> …`, passing the values the template names in
-its header comment. Then start your watcher (Step 3).
+its header comment. Run `team.py record <id> --job <job>` after every agent you start, so it can be
+reopened later. Then start your watcher (Step 3).
 
 ## Step 3 — Track your panes (proactive)
 
@@ -84,7 +100,7 @@ Then pass the decision on:
   decision to `<key>-dev`. If no dev pane exists yet, open it first.
 
 When the report is handed over, say where it is saved, ask the user, then close the review pane
-(`herdr pane close <pane_id>`).
+(`team.py record <id>`, then `herdr pane close <pane_id>`).
 
 ## Step 6 — Deploy
 

@@ -9,6 +9,7 @@ import importlib.util
 import json
 import re
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
@@ -360,3 +361,152 @@ def test_watch_refuses_outside_herdr(monkeypatch: pytest.MonkeyPatch, capsys, tm
     monkeypatch.chdir(tmp_path)
     assert team.main(["watch"]) == 2
     assert "not inside herdr" in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# Roster
+# ---------------------------------------------------------------------------
+
+
+@pytest.fixture
+def ws(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    workspace = _project(tmp_path, '[team]\nprefix = "rm"\n')
+    monkeypatch.setenv("CLAUDE_CONFIG_DIR", str(tmp_path / "claude"))
+    monkeypatch.chdir(workspace)
+    return workspace
+
+
+def _agent(name: str, session: str | None, cwd: Path, **extra) -> dict:
+    row = {"name": name, "agent": "claude", "agent_status": "idle", "tab_id": "w1:t2"}
+    row |= {"cwd": str(cwd), "pane_id": "p", **extra}
+    if session:
+        row["agent_session"] = {"value": session}
+    return row
+
+
+def _agents(*rows: dict) -> dict:
+    return {"result": {"agents": list(rows)}}
+
+
+def _transcript(tmp_path: Path, session: str) -> Path:
+    path = tmp_path / "claude" / "projects" / "-ws" / f"{session}.jsonl"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("{}\n")
+    return path
+
+
+def _states(cfg, listing: dict) -> dict[str, str]:
+    view = team.roster_view(cfg, listing)
+    return {a["agent"]: a["state"] for t in view["tickets"] for a in t["agents"]}
+
+
+def test_split_name() -> None:
+    assert team.split_name("rm", "rm1-mgr") == ("rm1", "manager")
+    assert team.split_name("rm", "rm1-review-2") == ("rm1", "review")
+    assert team.split_name("rm", "other") is None
+
+
+def test_roster_follows_a_new_session_and_keeps_the_old_one(ws: Path) -> None:
+    cfg = team.load_config()
+    team.update_roster(cfg, _agents(_agent("rm1-dev", "a", ws)), job="develop", now=1)
+    # The agent changed directory: the one its session started in stays.
+    team.update_roster(cfg, _agents(_agent("rm1-dev", "a", ws / "sub")), now=2)
+    assert team.load_roster(cfg)["rm1-dev"]["cwd"] == str(ws)
+    team.update_roster(cfg, _agents(_agent("rm1-dev", None, ws)), now=3)
+    team.update_roster(cfg, _agents(_agent("rm1-dev", "b", ws)), now=4)
+    entry = team.load_roster(cfg)["rm1-dev"]
+    assert (entry["session"], entry["previous_sessions"], entry["job"]) == ("b", ["a"], "develop")
+
+
+def test_unchanged_entry_is_not_rewritten_every_poll(ws: Path) -> None:
+    cfg = team.load_config()
+    listing = _agents(_agent("rm1-dev", "a", ws))
+    for now in (1000, 1015):
+        team.update_roster(cfg, listing, now=now)
+    assert team.load_roster(cfg)["rm1-dev"]["last_seen"] == 1000
+    team.update_roster(cfg, listing, now=1000 + team.ROSTER_REFRESH_SECONDS)
+    assert team.load_roster(cfg)["rm1-dev"]["last_seen"] == 1000 + team.ROSTER_REFRESH_SECONDS
+
+
+def test_roster_states(ws: Path, tmp_path: Path) -> None:
+    cfg = team.load_config()
+    listing = _agents(
+        _agent("rm1-mgr", "a", ws),
+        _agent("rm1-dev", "gone", ws),
+        _agent("rm2-dev", "c", ws, agent="codex"),
+        _agent("other", "d", ws),
+    )
+    _transcript(tmp_path, "a")
+    team.update_roster(cfg, listing)
+    assert set(_states(cfg, listing).values()) == {"open"}
+    assert _states(cfg, _agents()) == {
+        "rm1-mgr": "reopenable",
+        "rm1-dev": "lost",
+        "rm2-dev": "lost",
+    }
+    team.finish_ticket(cfg, "rm1")
+    assert _states(cfg, _agents())["rm1-mgr"] == "finished"
+    team.update_roster(cfg, listing)  # opened again
+    assert _states(cfg, _agents())["rm1-mgr"] == "reopenable"
+
+
+def test_launch_args_resume(ws: Path, tmp_path: Path, capsys) -> None:
+    cfg = team.load_config()
+    team.update_roster(cfg, _agents(_agent("rm1-review-2", "abc", ws)))
+    command = ["launch-args", "review", "1", "--resume", "rm1-review-2", "--json"]
+    assert team.main(command) == 2
+    assert "no longer exists" in capsys.readouterr().err
+    _transcript(tmp_path, "abc")
+    assert team.main(command) == 0
+    args = json.loads(capsys.readouterr().out)
+    assert args[-2:] == ["--resume", "abc"]
+    assert "--settings" in args and "--disallowedTools" in args
+    assert team.main(["launch-args", "dev", "1", "--resume", "rm1-review-2"]) == 2
+    assert team.main(["launch-args", "dev", "1", "--resume", "rm1-dev"]) == 2
+
+
+def test_watch_reports_every_listing(tmp_path: Path) -> None:
+    seen: list[dict] = []
+    working, done = _listing(**{"rm1-dev": "working"}), _listing(**{"rm1-dev": "done"})
+    _watch(_Fake(working, done), tmp_path / "s.json", role="manager", on_listing=seen.append)
+    assert seen == [working]  # also agents outside the watched role
+    seen.clear()
+    _watch(_Fake(working, done), tmp_path / "t.json", on_listing=seen.append)
+    assert seen == [working, done]
+
+
+def test_record_and_finish(ws: Path, monkeypatch: pytest.MonkeyPatch, capsys) -> None:
+    agents = _agents(_agent("rm1-mgr", "a", ws), _agent("rm2-mgr", "b", ws))
+    tabs = {"result": {"tabs": [{"tab_id": "w1:t2", "label": "RM1 x"}]}}
+    monkeypatch.setattr(
+        team, "herdr_list", lambda _h, what="agent": tabs if what == "tab" else agents
+    )
+    assert team.main(["record", "1", "--job", "nope"]) == 2
+    assert team.main(["record", "1", "--job", "develop"]) == 0
+    entries = team.load_roster(team.load_config())
+    assert list(entries) == ["rm1-mgr"]
+    assert (entries["rm1-mgr"]["tab_label"], entries["rm1-mgr"]["job"]) == ("RM1 x", "develop")
+    assert team.main(["record", "1", "--finished"]) == 2  # still running
+    agents["result"]["agents"].clear()
+    assert team.main(["record", "1"]) == 2
+    assert team.main(["record", "1", "--finished"]) == 0
+    capsys.readouterr()
+    assert team.main(["roster", "1"]) == 0
+    assert json.loads(capsys.readouterr().out)["tickets"][0]["agents"][0]["state"] == "finished"
+
+
+def test_parallel_updates_lose_nothing(ws: Path) -> None:
+    cfg = team.load_config()
+
+    def write(i: int) -> None:
+        # Every writer also reports a new session for the shared agent.
+        rows = [_agent("rm1-dev", f"s{i}", ws), _agent(f"rm{i + 10}-dev", "x", ws)]
+        team.update_roster(cfg, _agents(*rows), now=i)
+
+    with ThreadPoolExecutor(8) as pool:
+        list(pool.map(write, range(40)))
+    entries = team.load_roster(cfg)
+    shared = entries["rm1-dev"]
+    assert len(entries) == 41
+    assert {shared["session"], *shared["previous_sessions"]} == {f"s{i}" for i in range(40)}
+    assert not list(team.roster_dir(cfg).glob("*.tmp"))

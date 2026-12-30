@@ -12,6 +12,9 @@ Subcommands (all print JSON or plain text on stdout; errors go to stderr, exit 2
   launch-args <role> <id>     the Claude Code arguments for a role (what follows `--` in
                               `herdr agent start`), shell-quoted on one line (--json: a list);
                               role is manager, dev or review. Writes the merged settings file.
+                              --resume <agent>: continue that agent's recorded conversation
+  record <id>                 save the ticket's running agents to the roster (--finished: done)
+  roster [id]                 recorded agents by ticket: open, reopenable, lost or finished
   prompt <name> [k=v ...]     render a prompt template (config prompts first, then built-in)
   watch [--role R] [--tab T]  wait until an agent of the team needs attention, print the event
 
@@ -20,6 +23,9 @@ Config lookup, first match wins:
   2. .agent-team/config.toml in the current directory or any parent
   3. built-in defaults (workspace = current directory)
 
+The roster (one JSON file per agent under the state directory) keeps each agent's session id,
+so a closed agent can be reopened with its conversation. `watch` updates it on every poll.
+
 Read-only towards herdr except `herdr notification show` (watch, unless --no-notify).
 It never starts, prompts or answers an agent.
 """
@@ -27,6 +33,7 @@ It never starts, prompts or answers an agent.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
@@ -34,12 +41,18 @@ import re
 import shlex
 import subprocess
 import sys
+import tempfile
 import time
 import tomllib
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import asdict, dataclass, field
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # not on Windows: updates are still atomic, only unlocked
+    fcntl = None  # type: ignore[assignment]
 
 SKILL_DIR = Path(__file__).absolute().parent.parent
 BUILTIN_PROMPTS = SKILL_DIR / "prompts"
@@ -417,16 +430,16 @@ def save_state(path: Path, state: dict[str, dict[str, str]]) -> None:
     tmp.replace(path)
 
 
-def herdr_list(herdr: str) -> dict[str, Any]:
+def herdr_list(herdr: str, what: str = "agent") -> dict[str, Any]:
     out = subprocess.run(
-        [herdr, "agent", "list"],
+        [herdr, what, "list"],
         capture_output=True,
         text=True,
         timeout=30,
         check=False,
     )
     if out.returncode != 0:
-        raise RuntimeError(out.stderr.strip() or f"herdr agent list exited {out.returncode}")
+        raise RuntimeError(out.stderr.strip() or f"herdr {what} list exited {out.returncode}")
     return json.loads(out.stdout)
 
 
@@ -457,6 +470,7 @@ def watch(
     max_errors: int,
     tab: str | None = None,
     on_event: Callable[[dict[str, str]], None] = lambda _e: None,
+    on_listing: Callable[[dict[str, Any]], None] = lambda _l: None,
     sleep: Callable[[float], None] = time.sleep,
     clock: Callable[[], float] = time.monotonic,
 ) -> tuple[int, dict[str, Any]]:
@@ -470,7 +484,8 @@ def watch(
     errors = 0
     while True:
         try:
-            team = team_agents(fetch(), pattern, tab)
+            listing = fetch()
+            team = team_agents(listing, pattern, tab)
             errors = 0
         except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
             errors += 1
@@ -479,6 +494,7 @@ def watch(
             sleep(interval)
             continue
 
+        on_listing(listing)
         events = diff(prev, team)
         now = clock()
         if not team:
@@ -512,6 +528,189 @@ def default_state_path(role: str, tab: str | None) -> Path:
 
 
 # ---------------------------------------------------------------------------
+# Roster: which conversation belonged to which agent
+# ---------------------------------------------------------------------------
+
+ROSTER_REFRESH_SECONDS = 300  # rewrite an unchanged entry only this often (last_seen)
+
+
+def roster_dir(cfg: Config) -> Path:
+    workspace = str(Path(cfg.workspace).absolute())
+    digest = hashlib.sha256(workspace.encode()).hexdigest()[:8]
+    return _state_home() / "roster" / f"{Path(workspace).name}-{digest}"
+
+
+def split_name(prefix: str, name: str) -> tuple[str, str] | None:
+    """(ticket key, role) of a team agent name, or None for any other agent."""
+    if not role_patterns(prefix)["all"].match(name):
+        return None
+    key, _, suffix = name.partition("-")
+    return key, {"mgr": "manager", "dev": "dev"}.get(suffix, "review")
+
+
+@contextlib.contextmanager
+def _roster_lock(directory: Path) -> Iterator[None]:
+    """Serialize read-modify-write: several watchers and `record` update the same entries."""
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".lock").open("w") as handle:
+        if fcntl is not None:
+            fcntl.flock(handle, fcntl.LOCK_EX)
+        yield
+
+
+def _write_entry(directory: Path, entry: dict[str, Any]) -> None:
+    fd, tmp = tempfile.mkstemp(dir=directory, suffix=".tmp")
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
+        json.dump(entry, handle, ensure_ascii=False, indent=2)
+    Path(tmp).replace(directory / f"{entry['name']}.json")
+
+
+def load_roster(cfg: Config) -> dict[str, dict[str, Any]]:
+    entries: dict[str, dict[str, Any]] = {}
+    for path in sorted(roster_dir(cfg).glob("*.json")):
+        entry = load_state(path)
+        if entry.get("name") == path.stem:
+            entries[path.stem] = entry
+    return entries
+
+
+def merge_entry(old: dict[str, Any], agent: dict[str, Any], now: float) -> dict[str, Any]:
+    """The roster entry after seeing `agent` (a row of `herdr agent list`) alive."""
+    session = str((agent.get("agent_session") or {}).get("value") or "")
+    entry = {
+        "session": "",
+        "previous_sessions": [],
+        "cwd": "",
+        "tab_label": "",
+        "job": "",
+        **old,
+        "name": agent["name"],
+        "kind": str(agent.get("agent") or old.get("kind") or ""),
+        "last_seen": int(now),
+        "finished": False,
+    }
+    # No session reported (yet): keep what is known. The directory is taken together with the
+    # session, because `claude --resume` looks the session up by the directory it started in.
+    if session and session != entry["session"]:
+        history = [s for s in entry["previous_sessions"] if s != session]
+        if entry["session"]:
+            history.append(entry["session"])
+        entry["previous_sessions"] = history
+        entry["session"] = session
+        entry["cwd"] = str(agent.get("cwd") or "")
+    return entry
+
+
+def update_roster(
+    cfg: Config,
+    listing: dict[str, Any],
+    *,
+    key: str | None = None,
+    labels: dict[str, str] | None = None,
+    job: str = "",
+    now: float | None = None,
+) -> list[str]:
+    """Save the running team agents (of one ticket, or all). Returns the names seen."""
+    now = time.time() if now is None else now
+    seen: list[str] = []
+    directory = roster_dir(cfg)
+    rows = [
+        (agent, parts)
+        for agent in (listing.get("result") or {}).get("agents") or []
+        if (parts := split_name(cfg.prefix, agent.get("name") or "")) and key in (None, parts[0])
+    ]
+    if not rows:
+        return seen
+    with _roster_lock(directory):
+        for agent, (ticket, role) in rows:
+            old = load_state(directory / f"{agent['name']}.json")
+            entry = merge_entry(old, agent, now)
+            entry.update(key=ticket, role=role)
+            label = (labels or {}).get(str(agent.get("tab_id") or ""))
+            if label:
+                entry["tab_label"] = label
+            if job:
+                entry["job"] = job
+            seen.append(agent["name"])
+            unchanged = {**entry, "last_seen": 0} == {**old, "last_seen": 0}
+            if not unchanged or now - old.get("last_seen", 0) >= ROSTER_REFRESH_SECONDS:
+                _write_entry(directory, entry)
+    return sorted(seen)
+
+
+def finish_ticket(cfg: Config, key: str) -> list[str]:
+    """Mark every recorded agent of a ticket as finished. Returns their names."""
+    directory = roster_dir(cfg)
+    with _roster_lock(directory):
+        entries = [e for e in load_roster(cfg).values() if e.get("key") == key]
+        for entry in entries:
+            _write_entry(directory, {**entry, "finished": True})
+    return [e["name"] for e in entries]
+
+
+def why_not_resumable(entry: dict[str, Any]) -> str:
+    """Empty when the recorded conversation can be continued, else the reason."""
+    session = str(entry.get("session") or "")
+    if entry.get("kind") != "claude":
+        return f"reopening is only supported for claude, not {entry.get('kind') or 'unknown'}"
+    if not re.fullmatch(r"[A-Za-z0-9-]+", session):
+        return "no session id was recorded"
+    home = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    if not any((home / "projects").glob(f"*/{session}.jsonl")):
+        return "the conversation file no longer exists (Claude Code deletes old ones)"
+    if not Path(entry.get("cwd") or "/nonexistent").is_dir():
+        return f"its directory no longer exists: {entry.get('cwd') or '(not recorded)'}"
+    return ""
+
+
+def roster_view(cfg: Config, listing: dict[str, Any], key: str | None = None) -> dict[str, Any]:
+    """Recorded agents grouped by ticket, most recently seen ticket first."""
+    live = team_agents(listing, role_patterns(cfg.prefix)["all"])
+    tickets: dict[str, dict[str, Any]] = {}
+    for name, entry in load_roster(cfg).items():
+        if key not in (None, entry["key"]):
+            continue
+        reason = ""
+        if name in live:
+            state = "open"
+        elif entry.get("finished"):
+            state = "finished"
+        else:
+            reason = why_not_resumable(entry)
+            state = "lost" if reason else "reopenable"
+        ticket = tickets.setdefault(
+            entry["key"], {"key": entry["key"], "tab": "", "job": "", "last_seen": 0, "agents": []}
+        )
+        ticket["tab"] = ticket["tab"] or entry.get("tab_label", "")
+        if entry["role"] == "manager" or not ticket["job"]:
+            ticket["job"] = entry.get("job", "") or ticket["job"]
+        ticket["last_seen"] = max(ticket["last_seen"], entry.get("last_seen", 0))
+        row = {"agent": name, "role": entry["role"], "state": state}
+        row |= {"session": entry.get("session", ""), "cwd": entry.get("cwd", "")}
+        if reason:
+            row["reason"] = reason
+        ticket["agents"].append(row)
+    ordered = sorted(tickets.values(), key=lambda t: -t["last_seen"])
+    for ticket in ordered:
+        ticket["tab"] = ticket["tab"] or ticket["key"].upper()
+        ticket["last_seen"] = time.strftime("%Y-%m-%d %H:%M", time.localtime(ticket["last_seen"]))
+    return {"roster": str(roster_dir(cfg)), "tickets": ordered}
+
+
+def resume_args(cfg: Config, role: str, ticket_id: str, name: str) -> list[str]:
+    """What to add to the launch arguments to continue a recorded agent's conversation."""
+    if split_name(cfg.prefix, name) != (ticket_key(cfg, ticket_id), role):
+        raise TeamError(f"{name!r} is not the {role} agent of ticket {ticket_id}")
+    entry = load_roster(cfg).get(name)
+    if entry is None:
+        raise TeamError(f"{name} is not in the roster {roster_dir(cfg)}")
+    reason = why_not_resumable(entry)
+    if reason:
+        raise TeamError(f"cannot reopen {name}: {reason}")
+    return ["--resume", entry["session"]]
+
+
+# ---------------------------------------------------------------------------
 # CLI
 # ---------------------------------------------------------------------------
 
@@ -527,6 +726,15 @@ def _parser() -> argparse.ArgumentParser:
     la.add_argument("role", choices=ROLES)
     la.add_argument("ticket_id")
     la.add_argument("--json", action="store_true", help="print a JSON list instead")
+    la.add_argument("--resume", metavar="AGENT", help="continue this agent's conversation")
+    rec = sub.add_parser("record", help="save a ticket's running agents to the roster")
+    rec.add_argument("ticket_id")
+    rec.add_argument("--job", default="", help="the ticket's job, needed to reopen its manager")
+    rec.add_argument("--finished", action="store_true", help="the ticket is done; run after close")
+    rec.add_argument("--herdr", default="herdr", help="herdr binary")
+    ros = sub.add_parser("roster", help="recorded agents by ticket, as JSON")
+    ros.add_argument("ticket_id", nargs="?")
+    ros.add_argument("--herdr", default="herdr", help="herdr binary")
     pr = sub.add_parser("prompt", help="render a prompt template")
     pr.add_argument("name")
     pr.add_argument("values", nargs="*", metavar="key=value")
@@ -571,6 +779,13 @@ def _watch(cfg: Config, args: argparse.Namespace) -> int:
     state_path = args.state or default_state_path(args.role, args.tab)
     if args.reset:
         state_path.unlink(missing_ok=True)
+
+    def remember(listing: dict[str, Any]) -> None:
+        try:
+            update_roster(cfg, listing)
+        except OSError as exc:  # the watcher matters more than the roster
+            print(f"WARN: roster not updated: {exc}", file=sys.stderr)
+
     code, payload = watch(
         lambda: herdr_list(args.herdr),
         state_path,
@@ -583,12 +798,51 @@ def _watch(cfg: Config, args: argparse.Namespace) -> int:
         on_event=(lambda _e: None)
         if args.no_notify
         else (lambda e: notify(args.herdr, cfg.language, e)),
+        on_listing=remember,
     )
     # Say which config and prefix were used: running from the wrong directory picks the
     # default prefix and silently sees no team.
     payload["watched"] = {"prefix": cfg.prefix, "config": cfg.config_path or "(built-in defaults)"}
     print(json.dumps(payload, ensure_ascii=False))
     return code
+
+
+def _herdr_json(herdr: str, what: str = "agent") -> dict[str, Any]:
+    try:
+        return herdr_list(herdr, what)
+    except (RuntimeError, OSError, ValueError, subprocess.TimeoutExpired) as exc:
+        raise TeamError(f"herdr {what} list failed: {exc}") from exc
+
+
+def _record(cfg: Config, args: argparse.Namespace) -> dict[str, Any]:
+    key = ticket_key(cfg, args.ticket_id)
+    if args.job and args.job not in cfg.jobs:
+        raise TeamError(f"unknown job {args.job!r}; known: {', '.join(cfg.jobs)}")
+    listing = _herdr_json(args.herdr)
+    if args.finished:
+        # A running agent would be marked open again by the next watcher poll.
+        running = [
+            n
+            for n in team_agents(listing, role_patterns(cfg.prefix)["all"])
+            if n.startswith(f"{key}-")
+        ]
+        if running:
+            raise TeamError(f"still running: {', '.join(running)}; close the tab first")
+        names_done = finish_ticket(cfg, key)
+        if not names_done:
+            raise TeamError(f"no agent of {key} is in the roster")
+        return {"finished": names_done}
+    tabs = (_herdr_json(args.herdr, "tab").get("result") or {}).get("tabs") or []
+    labels = {str(t.get("tab_id")): str(t.get("label") or "") for t in tabs}
+    seen = update_roster(cfg, listing, key=key, labels=labels, job=args.job)
+    if not seen:
+        raise TeamError(f"no running agent of {key}")
+    entries = load_roster(cfg)
+    result: dict[str, Any] = {"recorded": seen}
+    missing = [name for name in seen if not entries[name]["session"]]
+    if missing:
+        result["no_session"] = missing
+    return result
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -603,7 +857,15 @@ def main(argv: list[str] | None = None) -> int:
             print(json.dumps(names(cfg, args.ticket_id, args.slug), ensure_ascii=False))
         elif args.cmd == "launch-args":
             argv_out = launch_args(cfg, args.role, args.ticket_id)
+            if args.resume:
+                argv_out += resume_args(cfg, args.role, args.ticket_id, args.resume)
             print(json.dumps(argv_out) if args.json else shlex.join(argv_out))
+        elif args.cmd == "record":
+            print(json.dumps(_record(cfg, args), ensure_ascii=False))
+        elif args.cmd == "roster":
+            key = ticket_key(cfg, args.ticket_id) if args.ticket_id else None
+            view = roster_view(cfg, _herdr_json(args.herdr), key)
+            print(json.dumps(view, ensure_ascii=False, indent=2))
         elif args.cmd == "prompt":
             sys.stdout.write(render_prompt(cfg, args.name, _pairs(args.values)))
         else:
